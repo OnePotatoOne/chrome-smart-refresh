@@ -1,0 +1,12 @@
+# Packaging & signing secrets (never commit)
+*.pem
+*.crx
+*.zip
+
+# Local env & OS clutter
+.env
+.env.*
+.DS_Store
+Thumbs.db
+*.log
+node_modules/

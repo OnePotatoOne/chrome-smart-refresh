@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智能定时刷新 · 拟真随机</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Header -->
+    <header class="header">
+      <div class="brand">
+        <img class="brand-icon" src="icons/icon32.png" alt="Logo" width="28" height="28" />
+        <div class="brand-text">
+          <h1>智能定时刷新</h1>
+          <p>自定义间隔 · 拟真随机抖动</p>
+        </div>
+      </div>
+      <span id="statusBadge" class="status-pill status-idle">未启动</span>
+    </header>
+
+    <!-- Current Tab Banner -->
+    <section class="tab-banner" id="tabBanner">
+      <img id="tabFavicon" class="tab-favicon" alt="" hidden />
+      <div class="tab-meta">
+        <div id="tabTitle" class="tab-title">正在读取当前标签页...</div>
+        <div id="tabHost" class="tab-host"></div>
+      </div>
+    </section>
+
+    <!-- Restricted URL Notice -->
+    <div id="restrictedNotice" class="notice notice-warn" hidden>
+      当前页面属于浏览器内置页面，无法执行自动刷新。请切换到普通网页标签页后使用。
+    </div>
+
+    <!-- Inline Error Toast -->
+    <div id="errorNotice" class="notice notice-error" hidden></div>
+
+    <!-- Live Status Card (visible when current tab has an active/paused task) -->
+    <section id="liveCard" class="card live-card" hidden>
+      <div class="live-top">
+        <div>
+          <div class="live-label" id="liveLabel">距离下次刷新</div>
+          <div class="live-countdown" id="liveCountdown">00:00</div>
+        </div>
+        <div class="live-cycle-box">
+          <div class="live-cycle-tag">本轮拟真间隔</div>
+          <div class="live-cycle-val" id="liveCurrentDelay">--</div>
+        </div>
+      </div>
+
+      <div class="progress-track">
+        <div id="liveProgressBar" class="progress-fill" style="width: 0%"></div>
+      </div>
+
+      <div class="live-stats">
+        <span>已刷新 <strong id="liveCount">0</strong> 次</span>
+        <span id="liveMaxWrap" hidden>上限 <strong id="liveMax">0</strong> 次</span>
+        <span>上次 <strong id="liveLastAt">--:--:--</strong></span>
+      </div>
+
+      <div id="recentWrap" class="recent-wrap" hidden>
+        <span class="recent-label">近期节奏</span>
+        <div id="recentList" class="recent-pills"></div>
+      </div>
+
+      <div class="live-actions">
+        <button type="button" id="btnPause" class="btn btn-secondary">暂停</button>
+        <button type="button" id="btnRefreshNow" class="btn btn-secondary">立即刷新</button>
+        <button type="button" id="btnStop" class="btn btn-danger-soft">停止</button>
+      </div>
+    </section>
+
+    <!-- Config Card -->
+    <form id="configForm" class="card config-card">
+      <!-- Base Interval (shown in jitter mode or when random is disabled) -->
+      <div id="baseIntervalBlock" class="field-group">
+        <div class="field-head">
+          <label for="baseValue" class="field-label">刷新间隔</label>
+          <span class="field-hint">最短 3 秒</span>
+        </div>
+
+        <div class="preset-row" id="presetRow">
+          <button type="button" class="preset-chip" data-ms="10000">10秒</button>
+          <button type="button" class="preset-chip" data-ms="30000">30秒</button>
+          <button type="button" class="preset-chip" data-ms="60000">1分钟</button>
+          <button type="button" class="preset-chip" data-ms="300000">5分钟</button>
+          <button type="button" class="preset-chip" data-ms="900000">15分钟</button>
+          <button type="button" class="preset-chip" data-ms="1800000">30分钟</button>
+        </div>
+
+        <div class="input-row">
+          <input id="baseValue" type="number" min="1" step="1" value="30" />
+          <select id="baseUnit" aria-label="刷新间隔单位">
+            <option value="1000">秒</option>
+            <option value="60000">分钟</option>
+            <option value="3600000">小时</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Random Realism Toggle & Controls -->
+      <div class="random-box">
+        <div class="switch-row">
+          <div class="switch-text">
+            <span class="field-label">随机范围拟真</span>
+            <span class="switch-desc">每次刷新自动微调间隔，模拟真人节奏</span>
+          </div>
+          <label class="toggle">
+            <input id="randomEnabled" type="checkbox" checked />
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+
+        <div id="randomOptions" class="random-options">
+          <!-- Mode Segment -->
+          <div class="segmented" role="tablist" aria-label="随机范围模式">
+            <button type="button" class="seg-btn active" data-mode="jitter">± 浮动范围</button>
+            <button type="button" class="seg-btn" data-mode="range">最小 ~ 最大</button>
+          </div>
+
+          <!-- Mode 1: ± Jitter -->
+          <div id="jitterPanel" class="sub-panel">
+            <div class="field-head">
+              <label for="jitterValue" class="sub-label">随机上下浮动（±）</label>
+            </div>
+            <div class="input-row">
+              <span class="prefix-badge">±</span>
+              <input id="jitterValue" type="number" min="0" step="1" value="8" />
+              <select id="jitterUnit" aria-label="浮动单位">
+                <option value="1000">秒</option>
+                <option value="60000">分钟</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Mode 2: Min ~ Max -->
+          <div id="rangePanel" class="sub-panel" hidden>
+            <div class="field-head">
+              <label class="sub-label">随机区间范围</label>
+              <select id="rangeUnit" class="inline-select" aria-label="区间单位">
+                <option value="1000">秒</option>
+                <option value="60000">分钟</option>
+              </select>
+            </div>
+            <div class="range-row">
+              <input id="rangeMin" type="number" min="1" step="1" value="20" aria-label="最短间隔" />
+              <span class="range-sep">~</span>
+              <input id="rangeMax" type="number" min="1" step="1" value="45" aria-label="最长间隔" />
+            </div>
+          </div>
+
+          <!-- Distribution Selector -->
+          <div class="dist-row">
+            <span class="sub-label">波动曲线</span>
+            <div class="dist-pills">
+              <button type="button" class="dist-btn active" data-dist="human" title="靠近中心值波动，偶尔轻微停顿，接近人工操作">
+                正态拟真
+              </button>
+              <button type="button" class="dist-btn" data-dist="uniform" title="在上下限之间等概率均匀随机抽取">
+                均匀随机
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Effective Range Preview -->
+        <div id="rangePreview" class="preview-bar">
+          实际每次间隔：22 秒 ~ 38 秒（正态拟真）
+        </div>
+      </div>
+
+      <!-- Advanced Options -->
+      <details class="advanced">
+        <summary>更多选项（缓存 / 域名保护 / 次数上限）</summary>
+        <div class="advanced-body">
+          <label class="check-row">
+            <input id="bypassCache" type="checkbox" />
+            <span>强制刷新（忽略浏览器缓存，类似 Ctrl+F5）</span>
+          </label>
+          <label class="check-row">
+            <input id="stopOnOriginChange" type="checkbox" checked />
+            <span>跳转到其他网站域名时自动停止</span>
+          </label>
+          <div class="max-count-row">
+            <label for="maxCount">自动停止次数上限</label>
+            <div class="max-input-wrap">
+              <input id="maxCount" type="number" min="0" max="999999" step="1" value="0" />
+              <span class="unit-note">次（0 为不限）</span>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <!-- Submit Button -->
+      <button type="submit" id="btnStart" class="btn btn-primary">
+        开始自动刷新
+      </button>
+    </form>
+
+    <!-- All Active Tabs List -->
+    <section id="tasksCard" class="card tasks-card" hidden>
+      <div class="tasks-head">
+        <h2>运行中的标签页 (<span id="tasksCount">0</span>)</h2>
+        <button type="button" id="btnStopAll" class="link-danger">全部停止</button>
+      </div>
+      <ul id="tasksList" class="tasks-list"></ul>
+    </section>
+  </div>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
